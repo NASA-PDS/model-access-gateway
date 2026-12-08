@@ -21,7 +21,7 @@ module "config_bucket" {
 }
 
 module "config_object" {
-  source = "git@github.com:NASA-PDS/pdc-tf-modules.git//terraform/modules/s3/object?ref=v0.1.0"
+  source = "git@github.com:NASA-PDS/pdc-tf-modules.git//terraform/modules/s3/object?ref=v1.1.0"
 
   bucket      = module.config_bucket.bucket_id
   key         = "config.yaml"
