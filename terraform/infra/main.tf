@@ -6,7 +6,7 @@ locals {
 # Bucket holding the LiteLLM config.yaml read by the container at startup.
 # Server access logging is intentionally disabled (no log bucket is provisioned for this component).
 module "config_bucket" {
-  source = "git@github.com:NASA-PDS/pdc-tf-modules.git//terraform/modules/s3/bucket?ref=v0.1.0"
+  source = "git@github.com:NASA-PDS/pdc-tf-modules.git//terraform/modules/s3/bucket?ref=v1.1.0"
 
   bucket_name = "${local.name_prefix}-config"
   versioning  = "Enabled"
