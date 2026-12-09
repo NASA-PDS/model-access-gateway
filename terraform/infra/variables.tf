@@ -7,11 +7,6 @@ variable "aws_region" {
 variable "tenant" {
   description = "Owner discipline node (tag value)."
   type        = string
-
-  validation {
-    condition     = contains(["en", "img", "atm", "sbn"], var.tenant)
-    error_message = "tenant must be one of: en, img, atm, sbn."
-  }
 }
 
 variable "venue" {
