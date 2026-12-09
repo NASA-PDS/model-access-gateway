@@ -17,11 +17,6 @@ variable "tenant" {
 variable "venue" {
   description = "Full venue identifier, used as the resource name prefix and the venue tag (pds-cds-dev, pds-cds-test or pds-cds-prod)."
   type        = string
-
-  validation {
-    condition     = contains(["pds-cds-dev", "pds-cds-test", "pds-cds-prod"], var.venue)
-    error_message = "venue must be one of: pds-cds-dev, pds-cds-test, pds-cds-prod."
-  }
 }
 
 variable "component" {
