@@ -1,5 +1,5 @@
 locals {
-  name_prefix  = "${var.venue}-${var.application}"
+  name_prefix  = "${var.venue}-${var.component}"
   ssm_prefix   = "/pds/${var.component}"
   litellm_port = 4000
 

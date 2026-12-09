@@ -27,11 +27,6 @@ variable "venue" {
 variable "component" {
   description = "Component name (tag value and SSM/Secrets Manager path segment). Matches the GitHub repository name."
   type        = string
-}
-
-variable "application" {
-  description = "Application name used to build resource names, as <venue>-<application>."
-  type        = string
   default     = "model-access-gateway"
 }
 

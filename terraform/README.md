@@ -2,7 +2,7 @@
 
 Deploys the LiteLLM proxy ("model-access-gateway") that fronts Amazon Bedrock models for developer tools such as Claude Code.
 
-Resources are named `<venue>-<application>[-<purpose>]`, for example `pds-cds-dev-model-access-gateway`. Shared values are published to SSM under `/pds/<component>/<service>/<parameter_name>`, and the LiteLLM master key lives in Secrets Manager at `/pds/<component>/ecs/master_key`. `<component>` is the GitHub repository name (`model-access-gateway`).
+Resources are named `<venue>-<component>[-<purpose>]`, for example `pds-cds-dev-model-access-gateway`. Shared values are published to SSM under `/pds/<component>/<service>/<parameter_name>`, and the LiteLLM master key lives in Secrets Manager at `/pds/<component>/ecs/master_key`. `<component>` is the GitHub repository name (`model-access-gateway`).
 
 | Root module | Owns | State key |
 |---|---|---|

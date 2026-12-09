@@ -4,7 +4,7 @@ data "aws_partition" "current" {}
 # ARNs are computed from the naming convention, not read from live resources, so this module
 # can be applied before (or independently of) the infra and service modules (P30).
 locals {
-  name_prefix = "${var.venue}-${var.application}"
+  name_prefix = "${var.venue}-${var.component}"
   ssm_prefix  = "/pds/${var.component}"
   partition   = data.aws_partition.current.partition
   account_id  = data.aws_caller_identity.current.account_id

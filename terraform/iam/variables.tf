@@ -29,12 +29,6 @@ variable "component" {
   type        = string
 }
 
-variable "application" {
-  description = "Application name used to build resource names, as <venue>-<application>."
-  type        = string
-  default     = "model-access-gateway"
-}
-
 variable "managedby" {
   description = "Email address of the person (or team distribution list when cicd is cd) managing the resources."
   type        = string
