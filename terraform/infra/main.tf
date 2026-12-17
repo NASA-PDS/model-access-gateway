@@ -14,13 +14,40 @@ locals {
   db_security_group_id = var.db_security_group_id != null ? var.db_security_group_id : aws_security_group.rds[0].id
 }
 
+data "aws_partition" "current" {}
+
+# HTTPS only on the config bucket.
+data "aws_iam_policy_document" "config_bucket" {
+  statement {
+    sid     = "DenyInsecureTransport"
+    effect  = "Deny"
+    actions = ["s3:*"]
+    resources = [
+      "arn:${data.aws_partition.current.partition}:s3:::${local.name_prefix}-config",
+      "arn:${data.aws_partition.current.partition}:s3:::${local.name_prefix}-config/*",
+    ]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
 # Bucket holding the LiteLLM config.yaml read by the container at startup.
 # Server access logging is intentionally disabled (no log bucket is provisioned for this component).
 module "config_bucket" {
   source = "git@github.com:NASA-PDS/pdc-tf-modules.git//terraform/modules/s3/bucket?ref=v1.1.0"
 
-  bucket_name = "${local.name_prefix}-config"
-  versioning  = "Enabled"
+  bucket_name   = "${local.name_prefix}-config"
+  versioning    = "Enabled"
+  bucket_policy = data.aws_iam_policy_document.config_bucket.json # the module's default "" is rejected by S3
 
   required_tags = {
     tenant    = var.tenant
