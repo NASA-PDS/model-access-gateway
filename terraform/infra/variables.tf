@@ -57,7 +57,7 @@ variable "private_subnet_ids" {
 }
 
 variable "db_engine_version" {
-  description = "Aurora PostgreSQL engine version."
+  description = "Aurora PostgreSQL engine version. For an adopted cluster, set the full live version (for example \"17.9\")."
   type        = string
   default     = "17"
 }
@@ -69,13 +69,14 @@ variable "db_instance_class" {
 }
 
 variable "db_name" {
-  description = "Name of the initial database created in the cluster."
+  description = "Name of the initial database created in the cluster. Set to null for an adopted cluster that was created without one (Aurora then uses \"postgres\")."
   type        = string
   default     = "litellm"
+  nullable    = true
 }
 
 variable "db_master_username" {
-  description = "Master username of the Aurora cluster. The password is generated and rotated by RDS in Secrets Manager."
+  description = "Master username of the Aurora cluster. Unless database_url_secret_name is set, the password is generated and rotated by RDS in Secrets Manager."
   type        = string
   default     = "litellm"
 }
@@ -90,6 +91,59 @@ variable "db_deletion_protection" {
   description = "Whether deletion protection is enabled on the Aurora cluster. Set to false before terraform destroy."
   type        = bool
   default     = true
+}
+
+variable "db_copy_tags_to_snapshot" {
+  description = "Whether tags on the Aurora cluster are copied to its snapshots."
+  type        = bool
+  default     = true
+}
+
+# --- Adopting an existing gateway ---------------------------------------------------------------
+# The defaults build a new stack. To bring a hand-built gateway under Terraform, set these to the
+# live names and import the cluster, the writer instance and the secrets (see README.md, "Adopt an
+# existing gateway"). Several of these attributes force replacement when they differ from AWS.
+
+variable "db_cluster_identifier" {
+  description = "Identifier of the Aurora cluster. Null uses <venue>-<component>."
+  type        = string
+  default     = null
+}
+
+variable "db_instance_identifier" {
+  description = "Identifier of the Aurora writer instance. Null uses <venue>-<component>-writer."
+  type        = string
+  default     = null
+}
+
+variable "db_subnet_group_name" {
+  description = "Existing DB subnet group to use. Null creates a subnet group from private_subnet_ids."
+  type        = string
+  default     = null
+}
+
+variable "db_security_group_id" {
+  description = "Existing security group to attach to the cluster. Null creates one."
+  type        = string
+  default     = null
+}
+
+variable "master_key_secret_name" {
+  description = "Name of the Secrets Manager secret holding LITELLM_MASTER_KEY. Null uses /pds/<component>/ecs/master_key."
+  type        = string
+  default     = null
+}
+
+variable "salt_key_secret_name" {
+  description = "Name of the Secrets Manager secret holding LITELLM_SALT_KEY. Null uses /pds/<component>/ecs/salt_key. LiteLLM encrypts stored credentials with this key; it must never change once the database holds data."
+  type        = string
+  default     = null
+}
+
+variable "database_url_secret_name" {
+  description = "Name of an existing Secrets Manager secret holding the full DATABASE_URL. Null means the cluster password is managed by RDS (manage_master_user_password) and the container builds DATABASE_URL from the RDS-managed secret. Set this for an adopted cluster whose password is not managed by RDS: switching an existing cluster to RDS-managed passwords rotates the password and breaks every client that uses the old one."
+  type        = string
+  default     = null
 }
 
 variable "secret_recovery_window_days" {
