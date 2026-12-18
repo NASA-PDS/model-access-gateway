@@ -58,12 +58,27 @@ module "config_bucket" {
   }
 }
 
-module "config_object" {
-  source = "git@github.com:NASA-PDS/pdc-tf-modules.git//terraform/modules/s3/object?ref=v1.1.0"
+# LiteLLM trusts X-Forwarded-For only from the load balancer, which has addresses in the VPC.
+data "aws_vpc" "this" {
+  id = var.vpc_id
+}
 
-  bucket      = module.config_bucket.bucket_id
-  key         = "config.yaml"
-  source_path = "${path.module}/config.yaml"
+# A plain resource, not the pdc-tf-modules s3/object module: that module uploads a file path
+# only, and the config is rendered from a template.
+resource "aws_s3_object" "config" {
+  bucket = module.config_bucket.bucket_id
+  key    = "config.yaml"
+  content = templatefile("${path.module}/config.yaml.tftpl", {
+    trusted_proxy_ranges = jsonencode(sort(distinct(concat(
+      [data.aws_vpc.this.cidr_block],
+      [for a in data.aws_vpc.this.cidr_block_associations : a.cidr_block],
+    ))))
+  })
+}
+
+moved {
+  from = module.config_object.aws_s3_object.object
+  to   = aws_s3_object.config
 }
 
 # Containers only: the values are set out-of-band so they never land in Terraform state.

@@ -52,4 +52,4 @@ general_settings:
   public_routes:
     - "/health*" # All health check routes, only works with enterprise edition
   background_health_checks: False
-  trusted_proxy_ranges: ["10.1.0.0/16"] # ALB in the VPC; do not set use_x_forwarded_for (raw header is client-controlled)
+  trusted_proxy_ranges: ${trusted_proxy_ranges} # the VPC CIDRs, set by Terraform (the ALB is in the VPC); do not set use_x_forwarded_for (raw header is client-controlled)

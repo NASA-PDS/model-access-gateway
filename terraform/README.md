@@ -71,8 +71,10 @@ To bring a gateway that was built by hand under Terraform without losing its key
 After `service` is applied (the first start applies database migrations and can take a few minutes):
 
 ```bash
-bash scripts/smoke-test.sh dev
+bash scripts/smoke-test.sh dev <hostname>
 ```
+
+The HTTPS checks connect to the venue's load balancer (from SSM) with `<hostname>`, so the certificate is verified and the test also works before the cutover.
 
 ## Destroy and recreate
 
