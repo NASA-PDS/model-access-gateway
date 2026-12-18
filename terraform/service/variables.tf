@@ -81,12 +81,46 @@ variable "alb_internal" {
 }
 
 variable "alb_ingress_cidr_blocks" {
-  description = "CIDR blocks allowed to reach the load balancer on port 80 (for example the JPLnet ranges)."
+  description = "CIDR blocks allowed to reach the load balancer on port 443 (for example the JPLnet ranges)."
   type        = list(string)
 
   validation {
     condition     = length(var.alb_ingress_cidr_blocks) > 0 && alltrue([for c in var.alb_ingress_cidr_blocks : can(cidrhost(c, 0))])
     error_message = "alb_ingress_cidr_blocks must be a non-empty list of valid CIDR blocks."
+  }
+}
+
+variable "certificate_domain" {
+  description = "Domain name of an ISSUED ACM certificate in this account and region for the HTTPS listener (for example model-gateway.example.nasa.gov)."
+  type        = string
+}
+
+variable "ssl_policy" {
+  description = "TLS policy of the HTTPS listener (TLS 1.2 and 1.3 only by default)."
+  type        = string
+  default     = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+}
+
+variable "dns_enabled" {
+  description = "Whether this module owns the Route 53 alias record for dns_name. Keep false until the stack is tested; turning it on moves traffic to this load balancer."
+  type        = bool
+  default     = false
+}
+
+variable "route53_zone_id" {
+  description = "Route 53 hosted zone ID for the alias record. Required when dns_enabled is true."
+  type        = string
+  default     = null
+}
+
+variable "dns_name" {
+  description = "Fully qualified hostname of the alias record (normally the same as certificate_domain). Required when dns_enabled is true."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = !var.dns_enabled || (var.dns_name != null && var.route53_zone_id != null)
+    error_message = "dns_name and route53_zone_id must be set when dns_enabled is true."
   }
 }
 

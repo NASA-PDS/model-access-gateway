@@ -11,10 +11,33 @@ locals {
     "rds/db_secret_arn",
     "rds/db_security_group_id",
     "ecs/master_key_secret_arn",
+    "ecs/salt_key_secret_arn",
+    "ecs/database_url_secret_arn",
     "iam/ecs_task_role_arn",
     "iam/ecs_task_execution_role_arn",
   ])
   upstream = { for k, p in data.aws_ssm_parameter.upstream : k => p.insecure_value }
+
+  # "none" (published by infra) means the cluster password is RDS-managed and the container builds
+  # DATABASE_URL from the RDS secret; otherwise ECS injects DATABASE_URL from the existing secret.
+  database_url_from_secret = local.upstream["ecs/database_url_secret_arn"] != "none"
+
+  db_environment = local.database_url_from_secret ? [] : [
+    { name = "DB_SECRET_ARN", value = local.upstream["rds/db_secret_arn"] },
+    { name = "DB_HOST", value = local.upstream["rds/db_endpoint"] },
+    { name = "DB_PORT", value = "5432" },
+    { name = "DB_NAME", value = local.upstream["rds/db_name"] },
+  ]
+
+  db_secrets = local.database_url_from_secret ? [
+    { name = "DATABASE_URL", valueFrom = local.upstream["ecs/database_url_secret_arn"] }
+  ] : []
+}
+
+data "aws_acm_certificate" "this" {
+  domain      = var.certificate_domain
+  statuses    = ["ISSUED"]
+  most_recent = true
 }
 
 data "aws_ssm_parameter" "upstream" {
@@ -23,11 +46,10 @@ data "aws_ssm_parameter" "upstream" {
   name = "${local.ssm_prefix}/${each.key}"
 }
 
-# Load balancer: reachable only from the allowed CIDR blocks, forwards to the tasks on the LiteLLM port.
-# TODO: switch to HTTPS:443 and restrict to the CloudFront managed prefix list once CloudFront/DNS is in place.
+# Load balancer: HTTPS only, reachable only from the allowed CIDR blocks, forwards to the tasks on the LiteLLM port.
 resource "aws_security_group" "alb" {
   name        = "${local.name_prefix}-alb"
-  description = "HTTP access to the ${local.name_prefix} load balancer"
+  description = "HTTPS access to the ${local.name_prefix} load balancer"
   vpc_id      = var.vpc_id
 
   lifecycle {
@@ -35,15 +57,15 @@ resource "aws_security_group" "alb" {
   }
 }
 
-resource "aws_vpc_security_group_ingress_rule" "alb_http" {
+resource "aws_vpc_security_group_ingress_rule" "alb_https" {
   for_each = toset(var.alb_ingress_cidr_blocks)
 
   security_group_id = aws_security_group.alb.id
-  description       = "HTTP from ${each.key}"
+  description       = "HTTPS from ${each.key}"
   cidr_ipv4         = each.key
   ip_protocol       = "tcp"
-  from_port         = 80
-  to_port           = 80
+  from_port         = 443
+  to_port           = 443
 }
 
 resource "aws_vpc_security_group_egress_rule" "alb_to_tasks" {
@@ -123,14 +145,33 @@ resource "aws_lb_target_group" "this" {
   }
 }
 
-resource "aws_lb_listener" "http" {
+# No port 80 listener: clients must use HTTPS, so API keys never cross the network in clear text.
+resource "aws_lb_listener" "https" {
   load_balancer_arn = aws_lb.this.arn
-  port              = 80
-  protocol          = "HTTP"
+  port              = 443
+  protocol          = "HTTPS"
+  ssl_policy        = var.ssl_policy
+  certificate_arn   = data.aws_acm_certificate.this.arn
 
   default_action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.this.arn
+  }
+}
+
+# Off by default: turning it on is the DNS cutover. To take over an existing record, import it
+# first (see README.md, "Adopt an existing gateway").
+resource "aws_route53_record" "this" {
+  count = var.dns_enabled ? 1 : 0
+
+  zone_id = var.route53_zone_id
+  name    = var.dns_name
+  type    = "A"
+
+  alias {
+    name                   = aws_lb.this.dns_name
+    zone_id                = aws_lb.this.zone_id
+    evaluate_target_health = false
   }
 }
 
@@ -167,22 +208,19 @@ resource "aws_ecs_task_definition" "this" {
         { containerPort = local.litellm_port, protocol = "tcp" }
       ]
 
-      environment = [
-        { name = "DB_SECRET_ARN", value = local.upstream["rds/db_secret_arn"] },
-        { name = "DB_HOST", value = local.upstream["rds/db_endpoint"] },
-        { name = "DB_PORT", value = "5432" },
-        { name = "DB_NAME", value = local.upstream["rds/db_name"] },
+      environment = concat(local.db_environment, [
         { name = "LITELLM_CONFIG_BUCKET_NAME", value = local.upstream["s3/config_bucket_name"] },
         { name = "LITELLM_CONFIG_BUCKET_OBJECT_KEY", value = "config.yaml" },
         # boto3 uses this for Bedrock calls; removes the need to hardcode region in config.yaml.
         { name = "AWS_DEFAULT_REGION", value = var.aws_region },
         # Safe: ecs_task SG only allows ingress from the ALB SG, so the ALB is always the XFF source.
         { name = "FORWARDED_ALLOW_IPS", value = "*" }
-      ]
+      ])
 
-      secrets = [
-        { name = "LITELLM_MASTER_KEY", valueFrom = local.upstream["ecs/master_key_secret_arn"] }
-      ]
+      secrets = concat([
+        { name = "LITELLM_MASTER_KEY", valueFrom = local.upstream["ecs/master_key_secret_arn"] },
+        { name = "LITELLM_SALT_KEY", valueFrom = local.upstream["ecs/salt_key_secret_arn"] },
+      ], local.db_secrets)
 
       logConfiguration = {
         logDriver = "awslogs"
@@ -221,5 +259,5 @@ resource "aws_ecs_service" "this" {
     rollback = true
   }
 
-  depends_on = [aws_lb_listener.http, aws_vpc_security_group_ingress_rule.db_from_ecs_task]
+  depends_on = [aws_lb_listener.https, aws_vpc_security_group_ingress_rule.db_from_ecs_task]
 }
