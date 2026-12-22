@@ -1,7 +1,7 @@
 # 🏃‍♀️ Continuous Integration: Branch Checks
 # ==========================================
 #
-# Checks every push to a branch other than ``main``: Terraform formatting and validation for each
+# Checks every push: Terraform formatting and validation for each
 # module, and a Trivy vulnerability scan of the container image. Nothing is published or deployed.
 #
 # Dependabot does not cover the operating system packages inside the image, so the scan is what
@@ -11,24 +11,27 @@
 
 ---
 
-name: 🔁 Branch checks
+name: 🔁 Branch checks and image scan
 
 
 # Driving Event
 # -------------
 #
-# A push to any branch other than main, and manual runs.
+# A push to any branch (including main), a daily schedule, and manual runs. The schedule runs
+# only the container scan.
 
 on:
     push:
         branches:
             - '**'
-            - '!main'
+    # Daily, so that CVEs published after the last push are still reported against the base image.
+    schedule:
+        - cron: '17 6 * * *'
     workflow_dispatch:
 
 # Per-branch concurrency; a newer push cancels the checks still running for the same branch.
 concurrency:
-    group: branch-checks-${{ github.ref }}
+    group: branch-checks-${{ github.event_name }}-${{ github.ref }}
     cancel-in-progress: true
 
 permissions:
@@ -42,7 +45,7 @@ jobs:
     terraform-checks:
         name: 🏗️ Terraform ${{ matrix.module }}
         runs-on: ubuntu-latest
-        if: github.actor != 'pdsen-ci'
+        if: github.actor != 'pdsen-ci' && github.event_name != 'schedule'
         strategy:
             fail-fast: false
             matrix:
