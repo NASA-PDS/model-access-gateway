@@ -1,0 +1,146 @@
+# 🏃‍♀️ Continuous Integration: Branch Checks
+# ==========================================
+#
+# Checks every push to a branch other than ``main``: Terraform formatting and validation for each
+# module, and a Trivy vulnerability scan of the container image. Nothing is published or deployed.
+#
+# Dependabot does not cover the operating system packages inside the image, so the scan is what
+# surfaces them. Findings appear in the workflow log, in Security → Code scanning (SARIF), and as a
+# failed run when a fixable CRITICAL or HIGH finding exists.
+
+
+---
+
+name: 🔁 Branch checks
+
+
+# Driving Event
+# -------------
+#
+# A push to any branch other than main, and manual runs.
+
+on:
+    push:
+        branches:
+            - '**'
+            - '!main'
+    workflow_dispatch:
+
+# Per-branch concurrency; a newer push cancels the checks still running for the same branch.
+concurrency:
+    group: branch-checks-${{ github.ref }}
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+
+# What to Do
+# ----------
+
+jobs:
+    terraform-checks:
+        name: 🏗️ Terraform ${{ matrix.module }}
+        runs-on: ubuntu-latest
+        if: github.actor != 'pdsen-ci'
+        strategy:
+            fail-fast: false
+            matrix:
+                module:
+                    - iam
+                    - infra
+                    - service
+        defaults:
+            run:
+                shell: bash
+                working-directory: terraform/${{ matrix.module }}
+
+        steps:
+            -
+                name: 💳 Checkout
+                uses: actions/checkout@v7
+            -
+                name: 🔧 Setup Terraform
+                uses: hashicorp/setup-terraform@v4
+            # The infra module pulls pdc-tf-modules over an SSH-style URL; this repository is public,
+            # so fetch it over HTTPS instead of requiring an SSH key.
+            -
+                name: 🔗 Fetch Git Modules over HTTPS
+                run: git config --global url."https://github.com/".insteadOf "git@github.com:"
+            -
+                name: 🎨 Format Check
+                run: terraform fmt -check -diff -recursive
+            # The backend is skipped: validation needs no AWS credentials or state.
+            -
+                name: 📦 Init
+                run: terraform init -backend=false -input=false
+            -
+                name: ✅ Validate
+                run: terraform validate -no-color
+
+    container-scan:
+        name: 🐳 Container Scan
+        runs-on: ubuntu-latest
+        if: github.actor != 'pdsen-ci'
+        permissions:
+            contents: read
+            security-events: write
+        env:
+            IMAGE: local/container-scan:${{ github.sha }}
+
+        steps:
+            -
+                name: 💳 Checkout
+                uses: actions/checkout@v7
+            -
+                name: 🚢 Docker Buildx
+                uses: docker/setup-buildx-action@v4
+            -
+                name: 🧱 Image Construction
+                uses: docker/build-push-action@v7
+                with:
+                    context: ./docker
+                    file: ./docker/Dockerfile
+                    # Always fetch the current base image so the scan reflects what would be built today.
+                    pull: true
+                    push: false
+                    load: true
+                    tags: ${{ env.IMAGE }}
+            # The Trivy action is pinned to a commit rather than a tag; a vulnerability scanner runs with
+            # access to the image contents and the job token, so it should not follow a movable reference.
+            # Dependabot's github-actions ecosystem keeps this pin current.
+            -
+                name: 🔍 Vulnerability Scan (SARIF)
+                uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+                with:
+                    image-ref: ${{ env.IMAGE }}
+                    scanners: vuln
+                    vuln-type: os,library
+                    severity: CRITICAL,HIGH
+                    ignore-unfixed: true
+                    limit-severities-for-sarif: true
+                    format: sarif
+                    output: trivy-results.sarif
+                    exit-code: '0'
+            -
+                name: 📤 Upload to Code Scanning
+                uses: github/codeql-action/upload-sarif@v4.39.5
+                with:
+                    sarif_file: trivy-results.sarif
+                    category: container-image
+            -
+                name: 🚦 Vulnerability Gate
+                uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+                with:
+                    image-ref: ${{ env.IMAGE }}
+                    scanners: vuln
+                    vuln-type: os,library
+                    severity: CRITICAL,HIGH
+                    ignore-unfixed: true
+                    format: table
+                    # Set to '0' to report findings without failing the run.
+                    exit-code: '1'
+
+...
+
+# -*- mode: yaml; indent: 4; fill-column: 120; coding: utf-8 -*-
