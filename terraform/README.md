@@ -41,7 +41,7 @@ The master key is also the `admin` password for the LiteLLM UI. LiteLLM encrypts
 
 ## HTTPS and DNS
 
-The load balancer listens on 443 only (no port 80), with the ACM certificate named by `certificate_domain` (it must exist and be `ISSUED`) and the TLS policy in `ssl_policy`. `alb_ingress_cidr_blocks` limits who can connect.
+By default (`enable_https = true`) the load balancer listens on 443 only (no port 80), with the ACM certificate named by `certificate_domain` (it must exist and be `ISSUED`) and the TLS policy in `ssl_policy`. `alb_ingress_cidr_blocks` limits who can connect.
 
 The Route 53 alias record is off by default (`dns_enabled = false`), so a new stack can be tested before it takes traffic. To test it, point the hostname at the new load balancer for one request only:
 
@@ -51,6 +51,14 @@ curl --resolve <hostname>:443:$ip https://<hostname>/health/readiness
 ```
 
 Setting `dns_enabled = true` (with `route53_zone_id` and `dns_name`) is the cutover.
+
+### Without a certificate or DNS name (HTTP)
+
+When no certificate can be issued (for example in an account that may not create one), set `enable_https = false`. `certificate_domain` and the DNS variables are then not needed (leave `dns_enabled = false`). The load balancer serves plain HTTP on port 80, and `alb_ingress_cidr_blocks` opens port 80 instead of 443. Clients use `http://<alb_dns_name>` (from the `alb_dns_name` output or SSM `/pds/<component>/alb/dns_name`).
+
+API keys and prompts then cross the network unencrypted. Keep `alb_ingress_cidr_blocks` as narrow as possible, prefer `alb_internal = true`, and use it for testing only. For HTTPS without your own domain, put a CloudFront distribution in front of the load balancer. Switching `enable_https` replaces the listener, so expect a short interruption.
+
+`scripts/smoke-test.sh <venue>` (no hostname) tests this mode.
 
 ## Adopt an existing gateway
 

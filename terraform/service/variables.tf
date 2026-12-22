@@ -81,7 +81,7 @@ variable "alb_internal" {
 }
 
 variable "alb_ingress_cidr_blocks" {
-  description = "CIDR blocks allowed to reach the load balancer on port 443 (for example the JPLnet ranges)."
+  description = "CIDR blocks allowed to reach the load balancer on port 443, or 80 when enable_https is false (for example the JPLnet ranges)."
   type        = list(string)
 
   validation {
@@ -90,9 +90,21 @@ variable "alb_ingress_cidr_blocks" {
   }
 }
 
+variable "enable_https" {
+  description = "Serve HTTPS on 443 with the ACM certificate of certificate_domain (default). When false, the load balancer serves plain HTTP on port 80 with no certificate and no DNS name: API keys and prompts are not encrypted in transit."
+  type        = bool
+  default     = true
+}
+
 variable "certificate_domain" {
-  description = "Domain name of an ISSUED ACM certificate in this account and region for the HTTPS listener (for example model-gateway.example.nasa.gov)."
+  description = "Domain name of an ISSUED ACM certificate in this account and region for the HTTPS listener (for example model-gateway.example.nasa.gov). Required when enable_https is true, ignored otherwise."
   type        = string
+  default     = null
+
+  validation {
+    condition     = !var.enable_https || var.certificate_domain != null
+    error_message = "certificate_domain must be set when enable_https is true."
+  }
 }
 
 variable "ssl_policy" {
