@@ -4,6 +4,12 @@ variable "aws_region" {
   default     = "us-west-2"
 }
 
+variable "aws_profile" {
+  description = "Optional AWS CLI profile used by the aws provider. When null, the default credential chain is used."
+  type        = string
+  default     = null
+}
+
 variable "tenant" {
   description = "Owner discipline node (tag value)."
   type        = string
