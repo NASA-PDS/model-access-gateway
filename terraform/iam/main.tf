@@ -14,10 +14,9 @@ locals {
   master_key_arn    = "${local.secret_arn_prefix}:${coalesce(var.master_key_secret_name, "${local.ssm_prefix}/ecs/master_key")}-*"
   salt_key_arn      = "${local.secret_arn_prefix}:${coalesce(var.salt_key_secret_name, "${local.ssm_prefix}/ecs/salt_key")}-*"
   database_url_arns = var.database_url_secret_name == null ? [] : ["${local.secret_arn_prefix}:${var.database_url_secret_name}-*"]
-  # RDS auto-generates the secret name (rds!cluster-<uuid>) so the exact ARN is unknown until the
-  # cluster exists. The wildcard is scoped to this account and region; tighten after first apply
-  # by replacing with the actual ARN from aws_rds_cluster.master_user_secret[0].secret_arn via SSM.
-  rds_managed_secret = "arn:${local.partition}:secretsmanager:${var.aws_region}:${local.account_id}:secret:rds!cluster-*"
+  # RDS generates the secret name (rds!cluster-<uuid>), so the exact ARN is read from the SSM
+  # parameter published by infra (apply order: infra, iam, service).
+  rds_managed_secret = var.database_url_secret_name == null ? nonsensitive(data.aws_ssm_parameter.db_secret_arn[0].value) : null
   log_group_arn      = "arn:${local.partition}:logs:${var.aws_region}:${local.account_id}:log-group:/ecs/${local.name_prefix}"
 
   ecs_tasks_assume_role = jsonencode({
@@ -30,6 +29,12 @@ locals {
       }
     ]
   })
+}
+
+data "aws_ssm_parameter" "db_secret_arn" {
+  count = var.database_url_secret_name == null ? 1 : 0
+
+  name = "${local.ssm_prefix}/rds/db_secret_arn"
 }
 
 resource "aws_iam_role" "ecs_task_execution" {

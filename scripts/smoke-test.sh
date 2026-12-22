@@ -31,7 +31,9 @@ echo "== ECS service (${CLUSTER}/${SERVICE})"
 RUNNING="$(aws ecs describe-services --region "$REGION" --cluster "$CLUSTER" --services "$SERVICE" \
   --query 'services[0].[runningCount,desiredCount]' --output text 2>/dev/null | tr '\t' '/')"
 echo "running/desired: ${RUNNING:-unknown}"
-check "running count equals desired count" test "${RUNNING%/*}" = "${RUNNING#*/}" -a -n "${RUNNING%/*}"
+# A missing service yields "None/None" (or nothing), so require two numeric counts.
+check "running count equals desired count" bash -c \
+  '[[ "$1" =~ ^([0-9]+)/([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ]' _ "$RUNNING"
 
 # Certificate checks stay on: never add --insecure, because the second check sends a key.
 status() { curl -s -m 10 -o /dev/null -w '%{http_code}' --connect-to "${HOST}:443:${ALB}:443" "$@"; }

@@ -18,6 +18,23 @@ if [ -n "$DB_SECRET_ARN" ]; then
   DB_PORT=${DB_PORT:-$(echo "$SECRET" | jq -r '.port // 5432')}
   export DATABASE_URL="postgresql://${DB_USERNAME}:${DB_PASSWORD}@${DB_HOST}:${DB_PORT}/${DB_NAME:-litellm}"
   echo "DATABASE_URL set (host: $DB_HOST, db: ${DB_NAME:-litellm})"
+
+  # LiteLLM reads DATABASE_URL once at startup, so a rotated password would break new database
+  # connections. Poll the secret and exit when it changes; ECS then starts a replacement task that
+  # reads the new credentials.
+  trap 'exit 1' TERM
+  MAIN_PID=$$
+  (
+    while sleep "${DB_SECRET_REFRESH_SECONDS:-300}"; do
+      CURRENT=$(aws secretsmanager get-secret-value --secret-id "$DB_SECRET_ARN" \
+        --query SecretString --output text 2>/dev/null) || continue
+      if [ "$CURRENT" != "$SECRET" ]; then
+        echo "Database credentials rotated; exiting so ECS restarts the task with the new credentials" >&2
+        kill -TERM "$MAIN_PID"
+        exit 0
+      fi
+    done
+  ) &
 fi
 
 # Execute the script in the same directory as this entrypoint
