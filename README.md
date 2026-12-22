@@ -23,12 +23,4 @@ Login to AWS.
 
 ## Deploy with terraform
 
-In AWS console, create secrets:
-
-
-
-Get AWS credentials in your terminal:
-
-    terraform init
-    terraform plan
-    terraform apply
+See the [Terraform deployment guide](terraform/README.md) for the Terragrunt module directories, required inputs, secret setup, and apply order.
