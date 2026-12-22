@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Smoke test for a deployed model-access-gateway.
-# Usage: scripts/smoke-test.sh <venue-suffix> <hostname>   (venue: dev | test | prod)
+# Usage: scripts/smoke-test.sh <venue-suffix> [hostname]   (venue: dev | test | prod)
 #   hostname: the name on the ACM certificate, for example model-gateway.pds-sit.mcp.nasa.gov.
+#   Omit it for a stack deployed with enable_https = false: the checks then use plain HTTP on port 80
+#   against the load balancer DNS name.
 # The HTTPS checks connect to this venue's load balancer (from SSM) and present <hostname>, so the
 # certificate is verified and the test also works before the DNS cutover.
 # Requires AWS credentials for the target venue, plus the aws and curl CLIs.
 set -uo pipefail
 
-VENUE="${1:?usage: smoke-test.sh <dev|test|prod> <hostname>}"
-HOST="${2:?usage: smoke-test.sh <dev|test|prod> <hostname>}"
+VENUE="${1:?usage: smoke-test.sh <dev|test|prod> [hostname]}"
+HOST="${2:-}"
 COMPONENT="${COMPONENT:-model-access-gateway}"
 REGION="${AWS_REGION:-us-west-2}"
 PREFIX="/pds/${COMPONENT}"
@@ -34,14 +36,20 @@ echo "running/desired: ${RUNNING:-unknown}"
 check "running count equals desired count" test "${RUNNING%/*}" = "${RUNNING#*/}" -a -n "${RUNNING%/*}"
 
 # Certificate checks stay on: never add --insecure, because the second check sends a key.
-status() { curl -s -m 10 -o /dev/null -w '%{http_code}' --connect-to "${HOST}:443:${ALB}:443" "$@"; }
-
-echo "== Load balancer (${ALB}, as ${HOST})"
-check "GET /health/readiness returns 200" test "$(status "https://${HOST}/health/readiness")" = "200"
+if [ -n "$HOST" ]; then
+  BASE="https://${HOST}"
+  status() { curl -s -m 10 -o /dev/null -w '%{http_code}' --connect-to "${HOST}:443:${ALB}:443" "$@"; }
+  echo "== Load balancer (${ALB}, as ${HOST})"
+else
+  BASE="http://${ALB}"
+  status() { curl -s -m 10 -o /dev/null -w '%{http_code}' "$@"; }
+  echo "== Load balancer (${ALB}, plain HTTP: no hostname given)"
+fi
+check "GET /health/readiness returns 200" test "$(status "${BASE}/health/readiness")" = "200"
 
 if [ -n "${ANTHROPIC_AUTH_TOKEN:-}" ]; then
   check "GET /v1/models with ANTHROPIC_AUTH_TOKEN returns 200" \
-    test "$(status -H "Authorization: Bearer ${ANTHROPIC_AUTH_TOKEN}" "https://${HOST}/v1/models")" = "200"
+    test "$(status -H "Authorization: Bearer ${ANTHROPIC_AUTH_TOKEN}" "${BASE}/v1/models")" = "200"
 else
   echo "SKIP  /v1/models (set ANTHROPIC_AUTH_TOKEN to a master or virtual key to enable)"
 fi

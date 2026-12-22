@@ -1,4 +1,6 @@
 locals {
+  alb_port = var.enable_https ? 443 : 80
+
   name_prefix  = "${var.venue}-${var.component}"
   ssm_prefix   = "/pds/${var.component}"
   litellm_port = 4000
@@ -35,6 +37,8 @@ locals {
 }
 
 data "aws_acm_certificate" "this" {
+  count = var.enable_https ? 1 : 0
+
   domain      = var.certificate_domain
   statuses    = ["ISSUED"]
   most_recent = true
@@ -46,10 +50,11 @@ data "aws_ssm_parameter" "upstream" {
   name = "${local.ssm_prefix}/${each.key}"
 }
 
-# Load balancer: HTTPS only, reachable only from the allowed CIDR blocks, forwards to the tasks on the LiteLLM port.
+# Load balancer: HTTPS only (or plain HTTP on port 80 when enable_https is false), reachable only from the
+# allowed CIDR blocks, forwards to the tasks on the LiteLLM port.
 resource "aws_security_group" "alb" {
   name        = "${local.name_prefix}-alb"
-  description = "HTTPS access to the ${local.name_prefix} load balancer"
+  description = "${var.enable_https ? "HTTPS" : "HTTP"} access to the ${local.name_prefix} load balancer"
   vpc_id      = var.vpc_id
 
   lifecycle {
@@ -57,15 +62,20 @@ resource "aws_security_group" "alb" {
   }
 }
 
-resource "aws_vpc_security_group_ingress_rule" "alb_https" {
+resource "aws_vpc_security_group_ingress_rule" "alb_client" {
   for_each = toset(var.alb_ingress_cidr_blocks)
 
   security_group_id = aws_security_group.alb.id
-  description       = "HTTPS from ${each.key}"
+  description       = "${var.enable_https ? "HTTPS" : "HTTP"} from ${each.key}"
   cidr_ipv4         = each.key
   ip_protocol       = "tcp"
-  from_port         = 443
-  to_port           = 443
+  from_port         = local.alb_port
+  to_port           = local.alb_port
+}
+
+moved {
+  from = aws_vpc_security_group_ingress_rule.alb_https
+  to   = aws_vpc_security_group_ingress_rule.alb_client
 }
 
 resource "aws_vpc_security_group_egress_rule" "alb_to_tasks" {
@@ -145,13 +155,30 @@ resource "aws_lb_target_group" "this" {
   }
 }
 
-# No port 80 listener: clients must use HTTPS, so API keys never cross the network in clear text.
+# Default: no port 80 listener, so clients must use HTTPS and API keys never cross the network in clear text.
 resource "aws_lb_listener" "https" {
+  count = var.enable_https ? 1 : 0
+
   load_balancer_arn = aws_lb.this.arn
   port              = 443
   protocol          = "HTTPS"
   ssl_policy        = var.ssl_policy
-  certificate_arn   = data.aws_acm_certificate.this.arn
+  certificate_arn   = data.aws_acm_certificate.this[0].arn
+
+  default_action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.this.arn
+  }
+}
+
+# enable_https = false: no certificate and no DNS name, clients use http://<alb_dns_name>. API keys and
+# prompts cross the network in clear text, so keep alb_ingress_cidr_blocks tight (or the ALB internal).
+resource "aws_lb_listener" "http" {
+  count = var.enable_https ? 0 : 1
+
+  load_balancer_arn = aws_lb.this.arn
+  port              = 80
+  protocol          = "HTTP"
 
   default_action {
     type             = "forward"
@@ -259,5 +286,5 @@ resource "aws_ecs_service" "this" {
     rollback = true
   }
 
-  depends_on = [aws_lb_listener.https, aws_vpc_security_group_ingress_rule.db_from_ecs_task]
+  depends_on = [aws_lb_listener.https, aws_lb_listener.http, aws_vpc_security_group_ingress_rule.db_from_ecs_task]
 }
