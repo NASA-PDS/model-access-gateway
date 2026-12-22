@@ -34,6 +34,21 @@ locals {
   db_secrets = local.database_url_from_secret ? [
     { name = "DATABASE_URL", valueFrom = local.upstream["ecs/database_url_secret_arn"] }
   ] : []
+
+  # ALB and target group names are limited to 32 characters. Longer prefixes are truncated and
+  # suffixed with a hash of the full prefix so that names stay unique and stable.
+  lb_name = length(local.name_prefix) <= 32 ? local.name_prefix : "${substr(local.name_prefix, 0, 23)}-${substr(sha1(local.name_prefix), 0, 8)}"
+
+  # Uvicorn accepts X-Forwarded-For only from the load balancer (addresses in the VPC) and takes the
+  # right-most address that is not a trusted proxy, so client-supplied values cannot forge the client IP.
+  trusted_proxy_cidrs = join(",", sort(distinct(concat(
+    [data.aws_vpc.this.cidr_block],
+    [for a in data.aws_vpc.this.cidr_block_associations : a.cidr_block],
+  ))))
+}
+
+data "aws_vpc" "this" {
+  id = var.vpc_id
 }
 
 data "aws_acm_certificate" "this" {
@@ -125,7 +140,7 @@ resource "aws_vpc_security_group_ingress_rule" "db_from_ecs_task" {
 }
 
 resource "aws_lb" "this" {
-  name                       = local.name_prefix
+  name                       = local.lb_name
   internal                   = var.alb_internal
   load_balancer_type         = "application"
   security_groups            = [aws_security_group.alb.id]
@@ -135,7 +150,7 @@ resource "aws_lb" "this" {
 }
 
 resource "aws_lb_target_group" "this" {
-  name        = local.name_prefix
+  name        = local.lb_name
   port        = local.litellm_port
   protocol    = "HTTP"
   vpc_id      = var.vpc_id
@@ -238,10 +253,10 @@ resource "aws_ecs_task_definition" "this" {
       environment = concat(local.db_environment, [
         { name = "LITELLM_CONFIG_BUCKET_NAME", value = local.upstream["s3/config_bucket_name"] },
         { name = "LITELLM_CONFIG_BUCKET_OBJECT_KEY", value = "config.yaml" },
-        # boto3 uses this for Bedrock calls; removes the need to hardcode region in config.yaml.
+        # Bedrock calls use the deployment region; config.yaml does not set region_name.
         { name = "AWS_DEFAULT_REGION", value = var.aws_region },
-        # Safe: ecs_task SG only allows ingress from the ALB SG, so the ALB is always the XFF source.
-        { name = "FORWARDED_ALLOW_IPS", value = "*" }
+        { name = "AWS_REGION_NAME", value = var.aws_region },
+        { name = "FORWARDED_ALLOW_IPS", value = local.trusted_proxy_cidrs }
       ])
 
       secrets = concat([

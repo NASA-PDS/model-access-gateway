@@ -75,13 +75,17 @@ jobs:
             -
                 name: 🏷️ Compute Image Tags
                 id: image-tags
+                env:
+                    REF_NAME: ${{ github.ref_name }}
+                    GIT_SHA: ${{ github.sha }}
+                    DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
                 run: |
-                    BRANCH=$(echo "${{ github.ref_name }}" | sed 's/[^a-zA-Z0-9._-]/-/g')
-                    TAGS="${{secrets.DOCKERHUB_USERNAME}}/model-access-gateway:${BRANCH}-${{ github.sha }}"
-                    if [ "${{ github.ref_name }}" = "main" ]; then
-                        TAGS="${TAGS},${{secrets.DOCKERHUB_USERNAME}}/model-access-gateway:latest"
+                    BRANCH=$(printf '%s' "$REF_NAME" | sed 's/[^a-zA-Z0-9._-]/-/g')
+                    TAGS="${DOCKERHUB_USERNAME}/model-access-gateway:${BRANCH:0:87}-${GIT_SHA}"
+                    if [ "$REF_NAME" = "main" ]; then
+                        TAGS="${TAGS},${DOCKERHUB_USERNAME}/model-access-gateway:latest"
                     fi
-                    echo "tags=${TAGS}" >> $GITHUB_OUTPUT
+                    echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
             -
                 name: 🧱 Image Construction and Publication
                 uses: docker/build-push-action@v6

@@ -1,5 +1,5 @@
 # take a stable image from https://github.com/BerriAI/litellm/pkgs/container/litellm-database/versions
-FROM ghcr.io/berriai/litellm-database:v1.108.13-lts
+FROM ghcr.io/berriai/litellm-database:v1.108.33-lts
 
 ARG IMAGE_TAG=latest
 ENV IMAGE_TAG=$IMAGE_TAG
@@ -9,7 +9,8 @@ ENV LITELLM_MASTER_KEY="sk-default"
 
 # Install nginx
 RUN apk update \
- && apk add --no-cache nginx jq aws-cli
+ && apk upgrade --no-cache \
+ && apk add --no-cache aws-cli jq nginx
 
 RUN adduser -D -g 'nginx' nginx
 

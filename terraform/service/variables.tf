@@ -85,8 +85,8 @@ variable "alb_ingress_cidr_blocks" {
   type        = list(string)
 
   validation {
-    condition     = length(var.alb_ingress_cidr_blocks) > 0 && alltrue([for c in var.alb_ingress_cidr_blocks : can(cidrhost(c, 0))])
-    error_message = "alb_ingress_cidr_blocks must be a non-empty list of valid CIDR blocks."
+    condition     = length(var.alb_ingress_cidr_blocks) > 0 && alltrue([for c in var.alb_ingress_cidr_blocks : can(cidrnetmask(c))])
+    error_message = "alb_ingress_cidr_blocks must be a non-empty list of valid IPv4 CIDR blocks (IPv6 is not supported)."
   }
 }
 
