@@ -9,6 +9,7 @@ ENV LITELLM_MASTER_KEY="sk-default"
 
 # Install nginx
 RUN apk update \
+ && apk upgrade --no-cache \
  && apk add --no-cache nginx jq aws-cli
 
 RUN adduser -D -g 'nginx' nginx

@@ -65,11 +65,14 @@ jobs:
             -
                 name: 🔧 Setup Terraform
                 uses: hashicorp/setup-terraform@v4
-            # The infra module pulls pdc-tf-modules over an SSH-style URL; this repository is public,
-            # so fetch it over HTTPS instead of requiring an SSH key.
+            # The infra module pulls pdc-tf-modules over SSH (Terraform rewrites git@github.com:... to
+            # ssh://git@github.com/...); this repository is public, so fetch it over HTTPS instead of
+            # requiring an SSH key. Both URL forms are rewritten.
             -
                 name: 🔗 Fetch Git Modules over HTTPS
-                run: git config --global url."https://github.com/".insteadOf "git@github.com:"
+                run: |
+                    git config --global url."https://github.com/".insteadOf "git@github.com:"
+                    git config --global --add url."https://github.com/".insteadOf "ssh://git@github.com/"
             -
                 name: 🎨 Format Check
                 run: terraform fmt -check -diff -recursive
