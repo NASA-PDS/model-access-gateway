@@ -9,8 +9,11 @@ locals {
   partition   = data.aws_partition.current.partition
   account_id  = data.aws_caller_identity.current.account_id
 
-  config_bucket_arn  = "arn:${local.partition}:s3:::${local.name_prefix}-config"
-  master_key_arn     = "arn:${local.partition}:secretsmanager:${var.aws_region}:${local.account_id}:secret:${local.ssm_prefix}/ecs/master_key-*"
+  config_bucket_arn = "arn:${local.partition}:s3:::${local.name_prefix}-config"
+  secret_arn_prefix = "arn:${local.partition}:secretsmanager:${var.aws_region}:${local.account_id}:secret"
+  master_key_arn    = "${local.secret_arn_prefix}:${coalesce(var.master_key_secret_name, "${local.ssm_prefix}/ecs/master_key")}-*"
+  salt_key_arn      = "${local.secret_arn_prefix}:${coalesce(var.salt_key_secret_name, "${local.ssm_prefix}/ecs/salt_key")}-*"
+  database_url_arns = var.database_url_secret_name == null ? [] : ["${local.secret_arn_prefix}:${var.database_url_secret_name}-*"]
   # RDS auto-generates the secret name (rds!cluster-<uuid>) so the exact ARN is unknown until the
   # cluster exists. The wildcard is scoped to this account and region; tighten after first apply
   # by replacing with the actual ARN from aws_rds_cluster.master_user_secret[0].secret_arn via SSM.
@@ -40,9 +43,9 @@ resource "aws_iam_role_policy_attachment" "ecs_task_execution" {
   policy_arn = "arn:${local.partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
-# Lets ECS inject LITELLM_MASTER_KEY into the container.
+# Lets ECS inject LITELLM_MASTER_KEY, LITELLM_SALT_KEY and (adopted cluster) DATABASE_URL into the container.
 resource "aws_iam_role_policy" "ecs_task_execution_secrets" {
-  name = "master-key-secret"
+  name = "litellm-secrets"
   role = aws_iam_role.ecs_task_execution.id
 
   policy = jsonencode({
@@ -51,7 +54,7 @@ resource "aws_iam_role_policy" "ecs_task_execution_secrets" {
       {
         Effect   = "Allow"
         Action   = "secretsmanager:GetSecretValue"
-        Resource = local.master_key_arn
+        Resource = concat([local.master_key_arn, local.salt_key_arn], local.database_url_arns)
       }
     ]
   })
@@ -69,40 +72,41 @@ resource "aws_iam_role_policy" "ecs_task" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
+    Statement = concat(
+      # Only the RDS-managed path reads the database secret at runtime (entrypoint.sh).
+      var.database_url_secret_name == null ? [{
         Sid      = "ReadDatabaseCredentials"
         Effect   = "Allow"
         Action   = "secretsmanager:GetSecretValue"
         Resource = local.rds_managed_secret
-      },
-      {
+      }] : [],
+      [{
         Sid      = "ReadLiteLLMConfig"
         Effect   = "Allow"
         Action   = "s3:GetObject"
         Resource = "${local.config_bucket_arn}/config.yaml"
-      },
-      {
-        Sid    = "WriteLogs"
-        Effect = "Allow"
-        Action = [
-          "logs:CreateLogStream",
-          "logs:PutLogEvents"
-        ]
-        Resource = "${local.log_group_arn}:*"
-      },
-      {
-        Sid    = "InvokeBedrockModels"
-        Effect = "Allow"
-        Action = [
-          "bedrock:InvokeModel",
-          "bedrock:InvokeModelWithResponseStream"
-        ]
-        Resource = concat(
-          ["arn:${local.partition}:bedrock:${var.aws_region}:${local.account_id}:inference-profile/*"],
-          [for id in var.bedrock_model_ids : "arn:${local.partition}:bedrock:*::foundation-model/${id}"]
-        )
-      }
-    ]
+        },
+        {
+          Sid    = "WriteLogs"
+          Effect = "Allow"
+          Action = [
+            "logs:CreateLogStream",
+            "logs:PutLogEvents"
+          ]
+          Resource = "${local.log_group_arn}:*"
+        },
+        {
+          Sid    = "InvokeBedrockModels"
+          Effect = "Allow"
+          Action = [
+            "bedrock:InvokeModel",
+            "bedrock:InvokeModelWithResponseStream"
+          ]
+          Resource = concat(
+            ["arn:${local.partition}:bedrock:${var.aws_region}:${local.account_id}:inference-profile/*"],
+            [for id in var.bedrock_model_ids : "arn:${local.partition}:bedrock:*::foundation-model/${id}"]
+          )
+      }]
+    )
   })
 }

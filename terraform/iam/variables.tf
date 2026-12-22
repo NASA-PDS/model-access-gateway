@@ -65,3 +65,22 @@ variable "bedrock_model_ids" {
     "anthropic.claude-fable-5-1",
   ]
 }
+
+# Secret names must match the infra module inputs of the same name.
+variable "master_key_secret_name" {
+  description = "Name of the Secrets Manager secret holding LITELLM_MASTER_KEY. Null uses /pds/<component>/ecs/master_key."
+  type        = string
+  default     = null
+}
+
+variable "salt_key_secret_name" {
+  description = "Name of the Secrets Manager secret holding LITELLM_SALT_KEY. Null uses /pds/<component>/ecs/salt_key."
+  type        = string
+  default     = null
+}
+
+variable "database_url_secret_name" {
+  description = "Name of an existing Secrets Manager secret holding the full DATABASE_URL (adopted cluster). Null means the RDS-managed secret is used."
+  type        = string
+  default     = null
+}

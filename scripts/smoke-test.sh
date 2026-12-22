@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
-# Smoke test for a deployed model-access-gateway. Usage: scripts/smoke-test.sh <venue-suffix>   (dev | test | prod)
+# Smoke test for a deployed model-access-gateway.
+# Usage: scripts/smoke-test.sh <venue-suffix> <hostname>   (venue: dev | test | prod)
+#   hostname: the name on the ACM certificate, for example model-gateway.pds-sit.mcp.nasa.gov.
+# The HTTPS checks connect to this venue's load balancer (from SSM) and present <hostname>, so the
+# certificate is verified and the test also works before the DNS cutover.
 # Requires AWS credentials for the target venue, plus the aws and curl CLIs.
 set -uo pipefail
 
-VENUE="${1:?usage: smoke-test.sh <dev|test|prod>}"
-COMPONENT="${COMPONENT:-litellm-freehealth}"
+VENUE="${1:?usage: smoke-test.sh <dev|test|prod> <hostname>}"
+HOST="${2:?usage: smoke-test.sh <dev|test|prod> <hostname>}"
+COMPONENT="${COMPONENT:-model-access-gateway}"
 REGION="${AWS_REGION:-us-west-2}"
 PREFIX="/pds/${COMPONENT}"
 FAILED=0
@@ -13,7 +18,7 @@ check() { if "${@:2}" >/dev/null 2>&1; then echo "PASS  $1"; else echo "FAIL  $1
 ssm() { aws ssm get-parameter --region "$REGION" --name "${PREFIX}/$1" --query Parameter.Value --output text; }
 
 echo "== SSM interface (${PREFIX})"
-for p in s3/config_bucket_name rds/db_endpoint rds/db_secret_arn ecs/master_key_secret_arn \
+for p in s3/config_bucket_name rds/db_endpoint rds/db_secret_arn ecs/master_key_secret_arn ecs/salt_key_secret_arn \
          iam/ecs_task_role_arn iam/ecs_task_execution_role_arn alb/dns_name ecs/cluster_name ecs/service_name; do
   check "parameter ${p}" ssm "$p"
 done
@@ -28,12 +33,15 @@ RUNNING="$(aws ecs describe-services --region "$REGION" --cluster "$CLUSTER" --s
 echo "running/desired: ${RUNNING:-unknown}"
 check "running count equals desired count" test "${RUNNING%/*}" = "${RUNNING#*/}" -a -n "${RUNNING%/*}"
 
-echo "== Load balancer (${ALB})"
-check "GET /health/readiness returns 200" test "$(curl -s -m 10 -o /dev/null -w '%{http_code}' "http://${ALB}/health/readiness")" = "200"
+# Certificate checks stay on: never add --insecure, because the second check sends a key.
+status() { curl -s -m 10 -o /dev/null -w '%{http_code}' --connect-to "${HOST}:443:${ALB}:443" "$@"; }
+
+echo "== Load balancer (${ALB}, as ${HOST})"
+check "GET /health/readiness returns 200" test "$(status "https://${HOST}/health/readiness")" = "200"
 
 if [ -n "${ANTHROPIC_AUTH_TOKEN:-}" ]; then
   check "GET /v1/models with ANTHROPIC_AUTH_TOKEN returns 200" \
-    test "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${ANTHROPIC_AUTH_TOKEN}" "http://${ALB}/v1/models")" = "200"
+    test "$(status -H "Authorization: Bearer ${ANTHROPIC_AUTH_TOKEN}" "https://${HOST}/v1/models")" = "200"
 else
   echo "SKIP  /v1/models (set ANTHROPIC_AUTH_TOKEN to a master or virtual key to enable)"
 fi
