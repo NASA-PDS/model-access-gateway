@@ -15,7 +15,10 @@ PREFIX="/pds/${COMPONENT}"
 FAILED=0
 
 check() { if "${@:2}" >/dev/null 2>&1; then echo "PASS  $1"; else echo "FAIL  $1"; FAILED=1; fi; }
-ssm() { aws ssm get-parameter --region "$REGION" --name "${PREFIX}/$1" --query Parameter.Value --output text; }
+ssm() {
+  local name="$1"
+  aws ssm get-parameter --region "$REGION" --name "${PREFIX}/${name}" --query Parameter.Value --output text
+}
 
 echo "== SSM interface (${PREFIX})"
 for p in s3/config_bucket_name rds/db_endpoint rds/db_secret_arn ecs/master_key_secret_arn ecs/salt_key_secret_arn \
@@ -41,7 +44,7 @@ status() { curl -s -m 10 -o /dev/null -w '%{http_code}' --connect-to "${HOST}:44
 echo "== Load balancer (${ALB}, as ${HOST})"
 check "GET /health/readiness returns 200" test "$(status "https://${HOST}/health/readiness")" = "200"
 
-if [ -n "${ANTHROPIC_AUTH_TOKEN:-}" ]; then
+if [[ -n "${ANTHROPIC_AUTH_TOKEN:-}" ]]; then
   check "GET /v1/models with ANTHROPIC_AUTH_TOKEN returns 200" \
     test "$(status -H "Authorization: Bearer ${ANTHROPIC_AUTH_TOKEN}" "https://${HOST}/v1/models")" = "200"
 else
@@ -49,4 +52,4 @@ else
 fi
 
 echo
-[ "$FAILED" -eq 0 ] && echo "SMOKE TEST PASSED (${VENUE})" || { echo "SMOKE TEST FAILED (${VENUE})"; exit 1; }
+[[ "$FAILED" -eq 0 ]] && echo "SMOKE TEST PASSED (${VENUE})" || { echo "SMOKE TEST FAILED (${VENUE})"; exit 1; }
