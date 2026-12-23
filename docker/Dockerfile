@@ -7,8 +7,11 @@ ENV IMAGE_TAG=$IMAGE_TAG
 # Env varialble for litellm
 ENV LITELLM_MASTER_KEY="sk-default"
 
-# Install nginx
-RUN apk update \
+# Install nginx and the tools the entrypoint uses.
+# The base image pins exact package versions in /etc/apk/world (for example glibc-2.44=2.44-r31), and
+# "apk upgrade" does not move pinned packages. Dropping the pins lets the upgrade apply security fixes.
+RUN sed -i -E 's/=[^ ]+$//' /etc/apk/world \
+ && apk update \
  && apk upgrade --no-cache \
  && apk add --no-cache aws-cli jq nginx
 
