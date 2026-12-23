@@ -19,3 +19,8 @@ It start the LLM and provided heath check free end-point on port 4001
 Login to AWS.
 
     aws ecr create-repository --repository-name pds-litellm --tags Key=tenant,Value=en Key=venue,Value=dev Key=component,Value=llm-for-developers Key=managedby,Value={your email} Key=cicd,Value=cli
+
+
+## Deploy with terraform
+
+See the [Terraform deployment guide](terraform/README.md) for the Terragrunt module directories, required inputs, secret setup, and apply order.
