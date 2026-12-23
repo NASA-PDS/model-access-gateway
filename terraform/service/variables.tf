@@ -139,7 +139,7 @@ variable "dns_name" {
 variable "alb_idle_timeout_seconds" {
   description = "Load balancer idle timeout; long enough for slow streamed model responses."
   type        = number
-  default     = 300
+  default     = 660
 }
 
 variable "container_image" {
