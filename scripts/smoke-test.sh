@@ -41,7 +41,7 @@ check "running count equals desired count" bash -c \
   '[[ "$1" =~ ^([0-9]+)/([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ]' _ "$RUNNING"
 
 # Certificate checks stay on: never add --insecure, because the second check sends a key.
-if [ -n "$HOST" ]; then
+if [[ -n "$HOST" ]]; then
   BASE="https://${HOST}"
   status() { curl -s -m 10 -o /dev/null -w '%{http_code}' --connect-to "${HOST}:443:${ALB}:443" "$@"; }
   echo "== Load balancer (${ALB}, as ${HOST})"
